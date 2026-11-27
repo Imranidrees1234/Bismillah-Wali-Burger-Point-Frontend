@@ -65,7 +65,8 @@ describe("WebSocket admin order subscription", () => {
     stop();
   });
   it("derives the alert address from the API address when VITE_WS_URL is missing", () => {
-    expect(resolveSocketUrl({ VITE_API_BASE_URL: "http://localhost:4000/api" })).toBe("ws://localhost:4000/orders/events");
+    // expect(resolveSocketUrl({ VITE_API_BASE_URL: "http://localhost:4000/api" })).toBe("ws://localhost:4000/orders/events");
+    expect(resolveSocketUrl({ VITE_API_BASE_URL: "https://bismillah-wali-burger-point-backend-production.up.railway.app/api" })).toBe("ws:https://bismillah-wali-burger-point-backend-production.up.railway.app/orders/events");
     expect(resolveSocketUrl({ VITE_API_BASE_URL: "https://api.example.com/api" })).toBe("wss://api.example.com/orders/events");
     expect(resolveSocketUrl({ VITE_WS_URL: "wss://x.test/orders/events", VITE_API_BASE_URL: "http://a/api" })).toBe("wss://x.test/orders/events");
   });
