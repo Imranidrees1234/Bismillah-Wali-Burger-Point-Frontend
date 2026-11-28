@@ -150,9 +150,9 @@ const EVENT = "bwb-order-alerts";
 const READ_KEY = "bwb_alert_reads_";
 const MAX_ALERTS = 200;
 const MAX_READ_IDS = 400;
-const HEARTBEAT_MS = 25_000; // proxies (Railway etc.) drop idle sockets, so keep the line warm
-const PONG_TIMEOUT_MS = 10_000;
 const MAX_BACKOFF_MS = 30_000;
+const STALE_AFTER_HIDDEN_MS = 30_000; // a tab hidden this long may hold a half-dead socket (sleep, Wi-Fi switch)
+const SOCKET_PATH = "/orders/events";
 
 function read<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback; } catch { return fallback; }
@@ -177,15 +177,32 @@ export function parseOrderAlert(value: unknown): OrderAlert | null {
  * A relative API address such as "/api" is resolved against the current page origin.
  */
 export function resolveSocketUrl(env: Record<string, string | undefined> = import.meta.env): string {
+  const pageHost = typeof window !== "undefined" ? window.location.hostname : "";
+  const isLoopback = (host: string) => host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  const onLocalPage = !pageHost || isLoopback(pageHost);
+
   const explicit = env["VITE_WS_URL"]?.trim();
-  if (explicit) return explicit;
+  if (explicit) {
+    try {
+      const url = new URL(explicit);
+      // A development address (for example wss://localhost:4000) baked into a production build can never
+      // work for real admins, so ignore it and fall back to the API address below.
+      if (onLocalPage || !isLoopback(url.hostname)) {
+        // The server only accepts the exact path; fix a bare host such as wss://api.example.com.
+        if (url.pathname === "" || url.pathname === "/") url.pathname = SOCKET_PATH;
+        // An https page cannot use ws://, so upgrade remote hosts automatically.
+        if (url.protocol === "ws:" && !isLoopback(url.hostname) && typeof window !== "undefined" && window.location.protocol === "https:") url.protocol = "wss:";
+        return url.toString();
+      }
+    } catch { /* fall through to the API-derived address */ }
+  }
   const api = env["VITE_API_BASE_URL"]?.trim();
   if (!api) return "";
   try {
     const base = typeof window !== "undefined" ? window.location.origin : undefined;
     const url = new URL(api, base);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    url.pathname = "/orders/events";
+    url.pathname = SOCKET_PATH;
     url.search = "";
     url.hash = "";
     return url.toString();
@@ -245,9 +262,7 @@ export const notificationsService = {
     let refreshing = false;
     let socket: WebSocket | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    let pongTimer: ReturnType<typeof setTimeout> | undefined;
-    let pongSupported = false; // only enforce the pong watchdog once the server has proven it answers pings
+    let hiddenAt: number | null = null;
     let attempt = 0;
     let triedRefresh = false;
 
@@ -259,24 +274,9 @@ export const notificationsService = {
     };
     const storage = (event: StorageEvent) => { if (event.key === KEY || event.key === READ_KEY + userId || event.key === null) refresh(); };
 
-    const stopHeartbeat = () => {
-      if (heartbeat) clearInterval(heartbeat);
-      if (pongTimer) clearTimeout(pongTimer);
-      heartbeat = undefined;
-      pongTimer = undefined;
-    };
-    const startHeartbeat = (current: WebSocket) => {
-      stopHeartbeat();
-      heartbeat = setInterval(() => {
-        if (stopped || socket !== current) return;
-        try { current.send(JSON.stringify({ type: "ping" })); } catch { /* onclose will handle it */ }
-        if (pongSupported) {
-          if (pongTimer) clearTimeout(pongTimer);
-          pongTimer = setTimeout(() => { if (socket === current) current.close(); }, PONG_TIMEOUT_MS);
-        }
-      }, HEARTBEAT_MS);
-    };
-
+    // Keep-alive is handled by the server with protocol-level WebSocket pings (browsers answer them
+    // automatically). The client must NOT send any extra message after authenticating: the server
+    // treats every further client message as a protocol violation and closes with 1008.
     const connect = () => {
       if (stopped || fatal) return;
       onConnection("connecting");
@@ -296,10 +296,7 @@ export const notificationsService = {
           if (stopped) return;
           try {
             const message = JSON.parse(event.data);
-            if (pongTimer) { clearTimeout(pongTimer); pongTimer = undefined; }
-            if (message.type === "ready") { attempt = 0; triedRefresh = false; onConnection("live"); startHeartbeat(current); }
-            else if (message.type === "pong") pongSupported = true;
-            else if (message.type === "ping") { try { current.send(JSON.stringify({ type: "pong" })); } catch { /* ignore */ } }
+            if (message.type === "ready") { attempt = 0; triedRefresh = false; onConnection("live"); }
             else if (message.type === "order.created") {
               const alert = parseOrderAlert(message.order);
               if (alert) this.save(alert);
@@ -311,7 +308,6 @@ export const notificationsService = {
         };
         current.onerror = () => { onConnection("disconnected"); current.close(); };
         current.onclose = (event) => {
-          stopHeartbeat();
           if (stopped || socket !== current) return;
           onConnection("disconnected");
           // Access tokens expire after 15 minutes. On 4401 renew the token once and reconnect;
@@ -335,19 +331,31 @@ export const notificationsService = {
     };
 
     // When the tab wakes up or the network returns, reconnect immediately instead of waiting for backoff.
-    const wake = () => {
+    // `force` replaces a socket that still looks open but may be half-dead (laptop sleep, Wi-Fi change).
+    // Nothing is lost by this: the server replays everything since `last_event_at` and alerts are deduplicated by id.
+    const wake = (force: boolean) => {
       if (stopped || fatal || refreshing || !socketUrl) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      if (socket && (socket.readyState === 0 || socket.readyState === 1)) return;
+      const alive = socket !== undefined && (socket.readyState === 0 || socket.readyState === 1);
+      if (alive && !force) return;
       if (timer) clearTimeout(timer);
+      if (socket) { socket.onopen = null; socket.onmessage = null; socket.onerror = null; socket.onclose = null; try { socket.close(); } catch { /* already closed */ } }
       attempt = 0;
       connect();
+    };
+    const onOnline = () => wake(true);
+    const onVisibility = () => {
+      if (typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      const stale = hiddenAt !== null && Date.now() - hiddenAt > STALE_AFTER_HIDDEN_MS;
+      hiddenAt = null;
+      wake(stale);
     };
 
     window.addEventListener(EVENT, refresh);
     window.addEventListener("storage", storage);
-    window.addEventListener("online", wake);
-    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisibility);
     refresh();
     if (!socketUrl) onConnection("unconfigured");
     else connect();
@@ -356,10 +364,9 @@ export const notificationsService = {
       stopped = true;
       window.removeEventListener(EVENT, refresh);
       window.removeEventListener("storage", storage);
-      window.removeEventListener("online", wake);
-      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisibility);
       if (timer) clearTimeout(timer);
-      stopHeartbeat();
       if (socket) { socket.onopen = null; socket.onmessage = null; socket.onerror = null; socket.onclose = null; socket.close(); }
     };
   },
