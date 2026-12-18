@@ -32,6 +32,26 @@
 //   return [];
 // }
 
+// /**
+//  * Can this user edit this order?
+//  *  - admin: any online/physical order that is not completed or cancelled
+//  *  - staff: only their own physical orders, and only while still "pending_billing"
+//  */
+// export function canEditOrder(order: Order, user: { id: string; role: string } | null | undefined): boolean {
+//   if (!user) return false;
+//   if (user.role === "admin") return order.status === "pending_billing" || order.status === "billed";
+//   if (user.role === "staff") return order.order_source === "physical" && order.created_by === user.id && order.status === "pending_billing";
+//   return false;
+// }
+
+
+
+
+
+
+
+
+
 
 
 
@@ -44,12 +64,16 @@
 
 import type { Order, OrderSource, OrderStatus } from "@/types/order";
 import type { PaymentMethod } from "@/data/menu";
+import { isWithinRange } from "@/lib/dateRange";
 
 export interface OrderFilters {
   source: OrderSource | "all";
   status: OrderStatus | "all";
   payment: PaymentMethod | "all";
-  range: "today" | "7d" | "30d" | "all";
+  range: "today" | "7d" | "30d" | "all" | "custom";
+  /** Only used when range === "custom": datetime-local strings ("YYYY-MM-DDTHH:mm"). Empty = open ended. */
+  from?: string;
+  to?: string;
   q: string;
 }
 export const defaultFilters: OrderFilters = { source: "all", status: "all", payment: "all", range: "today", q: "" };
@@ -64,7 +88,7 @@ export function filterOrders(orders: Order[], f: OrderFilters, now = new Date())
     (f.source === "all" || o.order_source === f.source) &&
     (f.status === "all" || o.status === f.status) &&
     (f.payment === "all" || o.payment.method === f.payment) &&
-    (f.range === "all" || new Date(o.created_at) >= start) &&
+    (f.range === "all" || (f.range === "custom" ? isWithinRange(o.created_at, f.from, f.to) : new Date(o.created_at) >= start)) &&
     (!q || o.order_number.toLowerCase().includes(q) || o.customer.name.toLowerCase().includes(q) || o.customer.phone.includes(q)),
   );
 }

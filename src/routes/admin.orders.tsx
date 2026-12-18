@@ -1,7 +1,7 @@
 // import { createFileRoute } from "@tanstack/react-router";
 // import { useEffect, useState, type ReactNode } from "react";
 // import { useMutation, useQueryClient } from "@tanstack/react-query";
-// import { Loader2, Printer, Search } from "lucide-react";
+// import { Loader2, Pencil, Printer, Search } from "lucide-react";
 // import { toast } from "sonner";
 // import { useOrders, usePermissions } from "@/components/admin/useOrders";
 // import { StatusBadge, SourceBadge, statusLabel } from "@/components/admin/OrderBadges";
@@ -9,7 +9,7 @@
 // import { useCatalog } from "@/services/products";
 // import { paymentMethods } from "@/data/menu";
 // import { useTeamMembers } from "@/services/staff";
-// import { defaultFilters, filterOrders, nextStatuses, type OrderFilters } from "@/lib/orderFilters";
+// import { canEditOrder, defaultFilters, filterOrders, nextStatuses, type OrderFilters } from "@/lib/orderFilters";
 // import { formatPKR } from "@/lib/pricing";
 // import type { Order, OrderStatus } from "@/types/order";
 // import { Input } from "@/components/ui/input";
@@ -19,6 +19,8 @@
 // import { cn } from "@/lib/utils";
 // import { ReceiptDialog } from "@/components/admin/Receipt";
 // import { BillPanel } from "@/components/admin/BillPanel";
+// import { EditOrderSheet } from "@/components/admin/EditOrderSheet";
+// import { useAppSelector } from "@/store";
 // import { getErrorMessage } from "@/lib/error";
 
 // export const Route = createFileRoute("/admin/orders")({
@@ -127,6 +129,8 @@
 //   const perms = usePermissions();
 //   const [receipt, setReceipt] = useState(false);
 //   const [confirmCancel, setConfirmCancel] = useState(false);
+//   const [editing, setEditing] = useState(false);
+//   const authUser = useAppSelector((s) => s.auth.user);
 //   const m = useMutation({
 //     mutationFn: ({ id, status }: { id: string; status: OrderStatus }) => ordersService.update(id, { status }),
 //     onSuccess: (_, v) => { toast.success(`Order marked ${statusLabel[v.status]}`); qc.invalidateQueries({ queryKey: ["orders"] }); },
@@ -204,6 +208,13 @@
 //                 </Section>
 //               )}
 
+//               {authUser && canEditOrder(order, authUser) && (
+//                 <Section title="Edit">
+//                   <Button variant="outline" className="w-full" onClick={() => setEditing(true)}><Pencil />Edit order</Button>
+//                   <EditOrderSheet order={editing ? order : null} onClose={() => setEditing(false)} />
+//                 </Section>
+//               )}
+
 //               <Section title="Receipt">
 //                 <Button variant="outline" className="w-full" onClick={() => setReceipt(true)}><Printer />View / print receipt</Button>
 //               </Section>
@@ -245,6 +256,13 @@
 
 
 
+
+
+
+
+
+
+
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -269,6 +287,7 @@ import { BillPanel } from "@/components/admin/BillPanel";
 import { EditOrderSheet } from "@/components/admin/EditOrderSheet";
 import { useAppSelector } from "@/store";
 import { getErrorMessage } from "@/lib/error";
+import { DateTimeRangeFilter } from "@/components/admin/DateTimeRangeFilter";
 
 export const Route = createFileRoute("/admin/orders")({
   validateSearch: (search: Record<string, unknown>): { orderId?: string } => typeof search["orderId"] === "string" ? { orderId: search["orderId"] } : {},
@@ -334,10 +353,11 @@ function OrdersPage() {
 
       <div className="flex flex-wrap gap-2">
         <div className="relative min-w-52 flex-1"><Search className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" /><Input value={f.q} onChange={(e) => set("q", e.target.value)} placeholder="Search by order number, name or phone" className="h-11 pl-9" /></div>
-        <select aria-label="Date" className={sel} value={f.range} onChange={(e) => set("range", e.target.value as OrderFilters["range"])}><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="all">All time</option></select>
+        <select aria-label="Date" className={sel} value={f.range} onChange={(e) => set("range", e.target.value as OrderFilters["range"])}><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="all">All time</option><option value="custom">Custom date &amp; time</option></select>
         <select aria-label="Source" className={sel} value={f.source} onChange={(e) => set("source", e.target.value as OrderFilters["source"])}><option value="all">Online + In-shop</option><option value="online">Online only</option><option value="physical">In-shop only</option></select>
         <select aria-label="Payment" className={sel} value={f.payment} onChange={(e) => set("payment", e.target.value as OrderFilters["payment"])}><option value="all">All payment types</option>{paymentMethods.map((m) => <option key={m}>{m}</option>)}</select>
       </div>
+      {f.range === "custom" && <DateTimeRangeFilter value={{ from: f.from ?? "", to: f.to ?? "" }} onChange={(r) => setF((p) => ({ ...p, from: r.from, to: r.to }))} />}
 
       {isLoading ? <div className="grid h-40 place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div> : (
         <div className="overflow-hidden rounded-xl bg-card shadow-card">
