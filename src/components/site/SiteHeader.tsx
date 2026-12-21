@@ -46,7 +46,7 @@ export function SiteFooter() {
           <p className="font-semibold uppercase tracking-wide text-secondary">Contact</p>
           <p className="mt-2">{restaurant.phone}</p>
           <p>{restaurant.email}</p>
-          <Link to="/login" className="mt-3 inline-block text-xs underline opacity-70">Team login</Link>
+          {/* <Link to="/login" className="mt-3 inline-block text-xs underline opacity-70">Team login</Link> */}
         </div>
       </div>
     </footer>

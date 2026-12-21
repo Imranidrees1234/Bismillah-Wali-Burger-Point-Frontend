@@ -25,10 +25,10 @@ export interface Deal { id: string; title: string; subtitle: string; price: numb
 export const restaurant = {
   name: "BWB",
   fullName: "Bismillah Walli Burger",
-  phone: "+92 300 1234567",
-  email: "hello@bwb.pk",
-  address: "Main Boulevard, Gulberg III, Lahore",
-  hours: "11:00 AM – 2:00 AM",
+  phone: "+92 303 0044911",
+  email: "",
+  address: "Town ship block 14b1 74 Bismillah Wali Burger Point",
+  hours: "04:00 PM to 04:00 AM",
 };
 
 export const categories: Category[] = [
