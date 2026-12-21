@@ -27,7 +27,7 @@ export const restaurant = {
   fullName: "Bismillah Walli Burger",
   phone: "+92 303 0044911",
   email: "",
-  address: "Town ship block 14b1 74 Bismillah Wali Burger Point",
+  address: "74, Block 14-B1, Township, Lahore, Punjab, Pakistan",
   hours: "04:00 PM to 04:00 AM",
 };
 
