@@ -46,7 +46,7 @@ function Home() {
 
       <section className="border-b bg-card">
         <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 px-4 py-6 text-sm sm:grid-cols-3">
-          {[{ i: Clock, t: "30-min delivery", d: "Hot and fast across Gulberg" }, { i: Truck, t: "Track your order", d: "Live status updates" }, { i: BadgePercent, t: "Daily deals", d: "New offers every day" }].map(({ i: Icon, t, d }) => (
+          {[{ i: Clock, t: "30-min delivery", d: "Hot and fast across  Township, Lahore" }, { i: Truck, t: "Track your order", d: "Live status updates" }, { i: BadgePercent, t: "Daily deals", d: "New offers every day" }].map(({ i: Icon, t, d }) => (
             <div key={t} className="flex items-center gap-3"><Icon className="h-8 w-8 text-primary" /><div><p className="font-semibold">{t}</p><p className="text-muted-foreground">{d}</p></div></div>
           ))}
         </div>
